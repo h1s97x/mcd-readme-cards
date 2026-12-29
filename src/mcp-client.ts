@@ -62,7 +62,7 @@ export class McdMcpClient {
   #protocolVersion: string | null = null;
   #nextId = 1;
 
-  constructor({ token, url = DEFAULT_MCP_URL, fetchImpl = globalThis.fetch as unknown as FetchImpl, version = '1.0.0' }: McdMcpClientOptions) {
+  constructor({ token, url = DEFAULT_MCP_URL, fetchImpl = globalThis.fetch as unknown as FetchImpl, version = '0.0.1' }: McdMcpClientOptions) {
     if (!token) throw new McdMcpError('缺少 MCP Token：请设置环境变量 MCD_MCP_TOKEN');
     this.#token = token;
     this.#url = url;
