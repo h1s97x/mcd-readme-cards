@@ -44,7 +44,7 @@ description: 生成"麦门名片"——把用户的麦当劳履历（职级、�
 4. **渲染**（源码是 TypeScript，先构建一次；后续改动才需要重新 `npm run build`）：
 
    ```bash
-   npm install && npm run build
+   npm ci && npm run build
    node dist/src/cli.js --from .local/bundle.json --user <GitHub ID> --theme receipt,neofetch,native --out .local/mcd-card.svg
    ```
 

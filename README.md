@@ -44,7 +44,7 @@
 ```yaml
 on:
   schedule:
-    - cron: '17 1 * * *' # 每天北京时间 09:17 刷新
+    - cron: '17 1 * * *' # cron 按 UTC 解析：UTC 01:17 = 北京时间 09:17
   workflow_dispatch:
 permissions:
   contents: write
@@ -67,7 +67,7 @@ jobs:
 ![麦门名片](./mcd-card.svg)
 ```
 
-完成。以后每天早上，你的麦门名片会自动刷新。
+完成。以后每天早上，你的麦门名片会自动刷新。GitHub 的定时工作流按 UTC 解析 cron，且高峰期可能延迟；随时可以在 Actions 页面手动运行（`workflow_dispatch`）。
 
 ## 卡片里有什么
 
@@ -142,6 +142,8 @@ MCD_MCP_TOKEN=你的Token node dist/src/cli.js --user 你的GitHubID --theme rec
 ```
 
 使用真实数据生成卡片。完整参数见 `node dist/src/cli.js --help`。
+
+卡片里的“现在”优先取 MCP 返回的 `now-time-info`；该工具返回无法解析时回退到本机系统时钟，也可以用 `--now "2026-10-10 09:00"` 显式指定。离线渲染不想保留历史文件时加 `--history off`，不想公开账户数字时加 `--privacy strict`。
 
 > 源码在 `src/`（TypeScript），`dist/` 是构建产物、不入库。日常改动请跑 `npm run check`（类型检查 + 测试）。
 
