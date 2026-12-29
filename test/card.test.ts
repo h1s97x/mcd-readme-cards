@@ -1,12 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parsePayload, unwrapToolResult } from '../src/unwrap.js';
 import { normalizeOrders, normalizeAccount, countCoupons, parseCampaigns, classify, canonicalName, cleanTitle, parseCnTime } from '../src/normalize.js';
 import { mergeHistory } from '../src/history.js';
 import { computeStats, levelOf } from '../src/stats.js';
 import { renderCard, THEMES, parseHide } from '../src/render.js';
 import { demoBundle, DEMO_NOW } from '../src/demo.js';
+import { collectBundle, assertUsableBundle } from '../src/collect.js';
 import { McdMcpClient, pickSseMessage } from '../src/mcp-client.js';
+import type { FetchImpl, FetchResponse } from '../src/mcp-client.js';
 import type { ThemeName } from '../src/types.js';
 
 /** 断言值存在并返回它——避免在测试里到处写非空断言。 */
@@ -117,4 +124,68 @@ test('MCP 客户端拒绝调用写操作工具', async () => {
 test('SSE 响应解析', () => {
   const sse = 'event: message\ndata: {"jsonrpc":"2.0","id":3,"result":{"ok":1}}\n\n';
   assert.deepEqual(must(pickSseMessage(sse, 3), '应解析出 SSE 消息').result, { ok: 1 });
+});
+
+function jsonResponse(message: unknown): FetchResponse {
+  const text = message === null ? '' : JSON.stringify(message);
+  return { ok: true, status: 200, headers: { get: () => null }, text: async () => text };
+}
+
+function fakeMcp(tools: readonly string[], errors: Record<string, string> = {}): FetchImpl {
+  return async (_url, init) => {
+    const req = JSON.parse(init.body) as { id?: number; method: string; params?: { name?: string } };
+    if (req.method === 'notifications/initialized') return jsonResponse(null);
+    let result: unknown = {};
+    if (req.method === 'initialize') result = { protocolVersion: '2025-06-18' };
+    else if (req.method === 'tools/list') result = { tools: tools.map((name) => ({ name })) };
+    else if (req.method === 'tools/call') {
+      const name = String(req.params?.name ?? '');
+      const error = errors[name];
+      result = error
+        ? { isError: true, content: [{ type: 'text', text: error }] }
+        : { content: [{ type: 'text', text: JSON.stringify({ tool: name }) }] };
+    }
+    return jsonResponse({ jsonrpc: '2.0', id: req.id, result });
+  };
+}
+
+const ALL_TOOLS = ['now-time-info', 'order-list', 'query-my-account', 'query-my-coupons', 'campaign-calendar'];
+
+test('MCP 采集：关键工具缺失或失败抛错，非关键工具失败可跳过', async () => {
+  await assert.rejects(
+    () => collectBundle({ token: 't', fetchImpl: fakeMcp(ALL_TOOLS.filter((n) => n !== 'order-list')) }),
+    /关键工具 order-list 不可用/,
+  );
+  await assert.rejects(
+    () => collectBundle({ token: 't', fetchImpl: fakeMcp(ALL_TOOLS, { 'query-my-account': '账号接口超时' }) }),
+    /工具 query-my-account 返回错误/,
+  );
+  const bundle = await collectBundle({ token: 't', fetchImpl: fakeMcp(ALL_TOOLS, { 'query-my-coupons': '券接口暂不可用' }) });
+  assert.deepEqual(Object.keys(bundle).sort(), ['campaign-calendar', 'now-time-info', 'order-list', 'query-my-account']);
+});
+
+test('渲染前校验拒绝空包与缺关键工具的包', () => {
+  assert.throws(() => assertUsableBundle({}), /bundle 为空/);
+  assert.throws(() => assertUsableBundle({ 'order-list': { data: {} } }), /缺少关键工具数据/);
+  assert.throws(
+    () => assertUsableBundle({ 'now-time-info': '  ', 'order-list': 'ok', 'query-my-account': 'ok' }),
+    /now-time-info/,
+  );
+  assert.doesNotThrow(() => assertUsableBundle(demoBundle()));
+});
+
+test('CLI 遇到空数据包时非零退出且不写卡片', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mcd-cli-'));
+  try {
+    const from = join(dir, 'bundle.json');
+    const out = join(dir, 'card.svg');
+    writeFileSync(from, '{}');
+    const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+    const r = spawnSync(process.execPath, [cli, '--from', from, '--out', out, '--history', 'off'], { encoding: 'utf8' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /bundle 为空/);
+    assert.equal(existsSync(out), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

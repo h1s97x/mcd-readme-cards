@@ -14,7 +14,7 @@ import { normalizeOrders, normalizeAccount, countCoupons, parseCampaigns, parseN
 import { loadHistory, mergeHistory, saveHistory } from './history.js';
 import { computeStats } from './stats.js';
 import { renderCard, parseHide, THEMES } from './render.js';
-import { collectBundle } from './collect.js';
+import { collectBundle, assertUsableBundle } from './collect.js';
 import { demoBundle, DEMO_NOW } from './demo.js';
 import type { Bundle, Campaigns, ThemeName } from './types.js';
 
@@ -116,6 +116,8 @@ async function main(): Promise<void> {
     log('▶ 连接麦当劳 MCP …');
     bundle = await collectBundle({ token, url: process.env.MCD_MCP_URL, log });
   }
+
+  assertUsableBundle(bundle);
 
   const data: Bundle = Object.fromEntries(Object.entries(bundle).map(([k, v]) => [k, parsePayload(v)]));
   const now = (args.now && parseCnTime(args.now)) || parseNow(data['now-time-info']) || new Date();
