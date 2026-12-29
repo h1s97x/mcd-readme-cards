@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -185,6 +185,53 @@ test('CLI 遇到空数据包时非零退出且不写卡片', () => {
     assert.equal(r.status, 1);
     assert.match(r.stderr, /bundle 为空/);
     assert.equal(existsSync(out), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI 使用 --from 离线渲染：多主题、--privacy strict、--history off', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mcd-cli-'));
+  try {
+    const from = join(dir, 'bundle.json');
+    const out = join(dir, 'nested', 'out', 'card.svg');
+    writeFileSync(from, JSON.stringify(demoBundle()));
+    const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+    const r = spawnSync(
+      process.execPath,
+      [cli, '--from', from, '--out', out, '--theme', 'receipt,neofetch', '--user', 'tester', '--history', 'off', '--privacy', 'strict', '--now', DEMO_NOW],
+      { encoding: 'utf8' },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /本次获取 \d+ 单/);
+    assert.equal(existsSync(out), false, '多主题不应写出无后缀的基础路径');
+    for (const theme of ['receipt', 'neofetch']) {
+      const file = out.replace(/\.svg$/, `-${theme}.svg`);
+      const svg = readFileSync(file, 'utf8');
+      assert.ok(svg.startsWith('<svg'), theme);
+      assert.ok(svg.includes('</svg>'), theme);
+      assert.ok(!svg.includes('1,024'), `${theme} strict 模式不应展示积分数字`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI 跳过缺失的非关键工具数据，并在 now-time-info 无法解析时回退系统时钟', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mcd-cli-'));
+  try {
+    const bundle = demoBundle();
+    delete bundle['query-my-coupons'];
+    bundle['now-time-info'] = '时间信息无法解析';
+    const from = join(dir, 'bundle.json');
+    const out = join(dir, 'card.svg');
+    writeFileSync(from, JSON.stringify(bundle));
+    const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+    const r = spawnSync(process.execPath, [cli, '--from', from, '--out', out, '--history', 'off'], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(existsSync(out), '应生成卡片');
+    const svg = readFileSync(out, 'utf8');
+    assert.ok(svg.startsWith('<svg'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
